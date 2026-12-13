@@ -12,7 +12,12 @@ namespace Company.Function;
 
 public class GetResumeCounter
 {
+    private const string OriginSecretSetting = "RESUME_COUNTER_ORIGIN_SECRET";
+    private const string OriginSecretHeader = "X-Origin-Secret";
+    private const string VisitorIpHeader = "X-Resume-Visitor-Ip";
+
     private readonly ILogger<GetResumeCounter> _logger;
+    private readonly Container _counter;
     private readonly Container _throttle;
 
     public GetResumeCounter(ILogger<GetResumeCounter> logger, CosmosClient cosmos)
@@ -20,11 +25,12 @@ public class GetResumeCounter
         _logger = logger;
 
         var db = cosmos.GetDatabase("AzureResume");
+        _counter = db.GetContainer("Counter");
         _throttle = db.GetContainer("resumeCounterThrottle");
     }
 
     [Function("GetResumeCounter")]
-    public async Task<ResumeCounterResponse> Run(
+    public Task<ResumeCounterResponse> Run(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "GetResumeCounter/{token}")]
         HttpRequest req,
 
@@ -39,18 +45,55 @@ public class GetResumeCounter
         string token
     )
     {
-        _logger.LogInformation("GetResumeCounter processed a request.");
-
-        // ----- Token/GUID check (origin protection) -----
         var expected = Environment.GetEnvironmentVariable("RESUME_COUNTER_SECRET");
         if (string.IsNullOrEmpty(expected) || token != expected)
         {
-            return new ResumeCounterResponse
+            return Task.FromResult(new ResumeCounterResponse
             {
-                UpdatedCounter = null,                 // no write-back
                 HttpResponse = new UnauthorizedResult()
-            };
+            });
         }
+
+        return CountVisit(req, counter, GetClientIp(req));
+    }
+
+    [Function("GetResumeCounterWithOriginSecret")]
+    public async Task<ResumeCounterResponse> RunWithOriginSecret(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "GetResumeCounter")] HttpRequest req)
+    {
+        var expected = Environment.GetEnvironmentVariable(OriginSecretSetting);
+        if (string.IsNullOrEmpty(expected)
+            || !req.Headers.TryGetValue(OriginSecretHeader, out var supplied)
+            || supplied.Count != 1
+            || !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(supplied.ToString())))
+        {
+            req.HttpContext.Response.Headers["Cache-Control"] = "no-store";
+            return new ResumeCounterResponse { HttpResponse = new StatusCodeResult(StatusCodes.Status403Forbidden) };
+        }
+
+        // Read after authentication so rejected requests do not perform a Cosmos operation.
+        Counter? counter;
+        try
+        {
+            var item = await _counter.ReadItemAsync<Counter>("1", new PartitionKey("1"),
+                cancellationToken: req.HttpContext.RequestAborted);
+            counter = item.Resource;
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            counter = null;
+        }
+
+        var visitorIp = IPAddress.TryParse(req.Headers[VisitorIpHeader].ToString(), out var ip)
+            ? ip.ToString()
+            : null;
+        return await CountVisit(req, counter, visitorIp);
+    }
+
+    private async Task<ResumeCounterResponse> CountVisit(HttpRequest req, Counter? counter, string? ip)
+    {
+        _logger.LogInformation("GetResumeCounter processed a request.");
 
         // Ensure counter object exists (if Cosmos doc missing)
         counter ??= new Counter { Id = "1", PartitionKey = "1", Count = 0 };
@@ -62,7 +105,6 @@ public class GetResumeCounter
 
         // Prefer a cookie-based visitor id if you add it on the frontend, else fallback to IP
         var visitorId = req.Cookies["visitorId"];
-        var ip = visitorId is null ? GetClientIp(req) : null;
         var rawKey = visitorId ?? ip ?? "unknown";
 
         var keyHash = HashKey(rawKey, salt);
