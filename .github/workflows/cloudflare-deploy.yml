@@ -1,0 +1,65 @@
+name: Cloudflare Worker
+
+on:
+  pull_request:
+    paths:
+      - 'cloudflare/**'
+      - 'frontend/**'
+      - 'wrangler.jsonc'
+      - 'package*.json'
+      - '.github/workflows/cloudflare-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Cloudflare deployment environment
+        required: true
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx --no-install wrangler deploy --env production --dry-run
+      - run: npx --no-install wrangler deploy --env staging --dry-run
+
+  deploy:
+    needs: test
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      ((inputs.target == 'staging' && (github.ref == 'refs/heads/feature/cloudflare-worker-migration' ||
+        github.ref == 'refs/heads/main')) ||
+      (inputs.target == 'production' && github.ref == 'refs/heads/main'))
+    environment: cloudflare-${{ inputs.target }}
+    concurrency: cloudflare-${{ inputs.target }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Publish Worker and assets
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_TARGET: ${{ inputs.target }}
+        run: npx --no-install wrangler deploy --env "$CLOUDFLARE_TARGET"

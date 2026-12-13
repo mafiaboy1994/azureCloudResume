@@ -2,12 +2,7 @@ window.addEventListener('DOMContentLoaded', (event) =>{
     getVisitCount();
 })
 
-//const functionApiUrl = 'https://getazureresumecounterew-isolated.azurewebsites.net/api/GetResumeCounter';
-
-const functionApiUrl = 'https://resumeapiazurechallenege.azureedge.net/api/getResumeCounter';
-
-
-const LocalFunctionApi = 'http://localhost:7071/api/GetResumeCounter';
+const functionApiUrl = '/api/getResumeCounter';
 
 const getVisitCount = () => {
     let count = 30;
@@ -22,4 +17,4 @@ const getVisitCount = () => {
         console.log(error);
     });
     return count;
-} 
+}

@@ -1,0 +1,10 @@
+{
+  "name": "azure-cloud-resume",
+  "private": true,
+  "scripts": {
+    "test": "node --test cloudflare/worker.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

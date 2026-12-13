@@ -1,35 +1,32 @@
-name: deploy_frontend 
-# Deploys when push is made from frontend folder.
+name: Restore Azure frontend fallback
 
 on:
-    push:
-        branches: [ main ]
-        paths: 
-        - 'frontend/**'
-    workflow_dispatch:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  restore:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
-    - uses: azure/login@v1
-      with:
+      - uses: actions/checkout@v4
+        with:
+          ref: 698e3860594a0aee8e7aa3a1be170efb82566877
+          persist-credentials: false
+
+      - uses: azure/login@v2
+        with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-    - name: Upload to blob storage
-      uses: azure/CLI@v1
-      with:
-        inlineScript: |
-            az storage blob upload-batch --account-name azureresumechallenge -d '$web' -s frontend/ --overwrite 
-    - name: Purge CDN endpoint
-      uses: azure/CLI@v1
-      with:
-        inlineScript: |
-           az cdn endpoint purge --content-paths  "/*" --profile-name azureresumechallenge  --name azurecloudresumechallenge --resource-group azureCloudResumeRG
+      - name: Upload the pinned Azure frontend
+        run: |
+          az storage blob upload-batch --account-name azureresumechallenge \
+            --destination '$web' --source frontend/ --overwrite true
 
-  # Azure logout
-    - name: logout
-      run: |
-            az logout
-      if: always()
-
+      - name: Purge the Front Door frontend cache
+        run: |
+          az afd endpoint purge --resource-group azureCloudResumeRG \
+            --profile-name azureresumechallenge --endpoint-name azurecloudresumechallenge \
+            --domains resume.elijah-wright.com --content-paths '/*'
