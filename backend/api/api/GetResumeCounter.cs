@@ -29,34 +29,6 @@ public class GetResumeCounter
         _throttle = db.GetContainer("resumeCounterThrottle");
     }
 
-    [Function("GetResumeCounter")]
-    public Task<ResumeCounterResponse> Run(
-        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "GetResumeCounter/{token}")]
-        HttpRequest req,
-
-        [CosmosDBInput(
-            databaseName: "AzureResume",
-            containerName: "Counter",
-            Connection = "AzureResumeConnectionString",
-            Id = "1",
-            PartitionKey = "1")]
-        Counter counter,
-
-        string token
-    )
-    {
-        var expected = Environment.GetEnvironmentVariable("RESUME_COUNTER_SECRET");
-        if (string.IsNullOrEmpty(expected) || token != expected)
-        {
-            return Task.FromResult(new ResumeCounterResponse
-            {
-                HttpResponse = new UnauthorizedResult()
-            });
-        }
-
-        return CountVisit(req, counter, GetClientIp(req));
-    }
-
     [Function("GetResumeCounterWithOriginSecret")]
     public async Task<ResumeCounterResponse> RunWithOriginSecret(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "GetResumeCounter")] HttpRequest req)
@@ -155,15 +127,6 @@ public class GetResumeCounter
     {
         using var sha = SHA256.Create();
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes($"{salt}:{input}")));
-    }
-
-    private static string? GetClientIp(HttpRequest req)
-    {
-        // Behind CDN/proxies, X-Forwarded-For is typically a comma-separated list
-        if (req.Headers.TryGetValue("X-Forwarded-For", out var xff) && !string.IsNullOrWhiteSpace(xff))
-            return xff.ToString().Split(',')[0].Trim();
-
-        return null;
     }
 
     public class ResumeCounterResponse
