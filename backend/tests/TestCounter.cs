@@ -13,13 +13,11 @@ using Xunit;
 
 public sealed class TestCounter : IDisposable
 {
-    private const string LegacySecretSetting = "RESUME_COUNTER_SECRET";
     private const string OriginSecretSetting = "RESUME_COUNTER_ORIGIN_SECRET";
     private const string OriginHeader = "X-Origin-Secret";
-    private const string LegacyToken = "test-legacy-token";
+    private const string QueryToken = "test-query-token";
     private const string OriginSecret = "test-origin-secret";
 
-    private readonly string? _originalLegacySecret = Environment.GetEnvironmentVariable(LegacySecretSetting);
     private readonly string? _originalOriginSecret = Environment.GetEnvironmentVariable(OriginSecretSetting);
     private readonly Mock<Container> _counter = new(MockBehavior.Strict);
     private readonly Mock<Container> _throttle = new();
@@ -27,7 +25,6 @@ public sealed class TestCounter : IDisposable
 
     public TestCounter()
     {
-        Environment.SetEnvironmentVariable(LegacySecretSetting, LegacyToken);
         Environment.SetEnvironmentVariable(OriginSecretSetting, OriginSecret);
 
         var database = new Mock<Database>(MockBehavior.Strict);
@@ -41,11 +38,11 @@ public sealed class TestCounter : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData("wrong-secret")]
-    [InlineData(LegacyToken)]
+    [InlineData(QueryToken)]
     public async Task HeaderRoute_RejectsMissingOrIncorrectSecret(string? secret)
     {
         var req = new DefaultHttpContext().Request;
-        req.QueryString = new QueryString("?token=" + LegacyToken);
+        req.QueryString = new QueryString("?token=" + QueryToken);
         if (secret is not null)
             req.Headers[OriginHeader] = secret;
 
@@ -102,31 +99,6 @@ public sealed class TestCounter : IDisposable
         Assert.Null(result.UpdatedCounter);
     }
 
-    [Fact]
-    public async Task LegacyRoute_WithValidToken_IncrementsAndReturnsOk()
-    {
-        var req = new DefaultHttpContext().Request;
-        var counter = new Counter { Count = 41 };
-
-        var result = await _function.Run(req, counter, LegacyToken);
-
-        AssertCounterResponse(result, 42);
-        Assert.Same(counter, result.UpdatedCounter);
-        _counter.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task LegacyRoute_WithInvalidToken_ReturnsUnauthorized()
-    {
-        var req = AuthenticatedRequest();
-
-        var result = await _function.Run(req, new Counter(), "wrong-token");
-
-        Assert.IsType<UnauthorizedResult>(result.HttpResponse);
-        Assert.Null(result.UpdatedCounter);
-        AssertNoCosmosCalls();
-    }
-
     private async Task AssertForbidden(HttpRequest request)
     {
         var result = await _function.RunWithOriginSecret(request);
@@ -158,7 +130,6 @@ public sealed class TestCounter : IDisposable
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable(LegacySecretSetting, _originalLegacySecret);
         Environment.SetEnvironmentVariable(OriginSecretSetting, _originalOriginSecret);
     }
 }

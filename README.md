@@ -1,80 +1,14 @@
-# Azure Resume Counter — CDN + Azure Functions + Cosmos DB (with Throttle)
+# Azure Resume Counter with Cloudflare Workers
 
-A lightweight “resume view counter” API that’s callable from a static website via an Azure CDN endpoint, backed by Azure Functions (.NET 8 isolated) and Cosmos DB — with a **throttle** to reduce abuse (count increments at most once per visitor per time window).
-
----
-
-## ✨ What this project does
-
-- Serves a public API endpoint (through CDN) that returns a JSON counter.
-- Updates the counter in Cosmos DB **only when appropriate** (based on throttle rules).
-- Keeps secrets **out of the frontend** and **out of the repository** (configuration via environment variables).
+A Cloudflare Worker serves the resume site and its public counter API. Azure Functions (.NET 8 isolated) and Cosmos DB increment the counter at most once per visitor per throttle window.
 
 ---
 
-## 🧭 High-level architecture
+## 🧠 How the Worker forwards the counter request
 
-```text
-Browser / Static Site
-        |
-        |  GET https://<CDN_ENDPOINT>/api/getResumeCounter
-        v
-Azure CDN (Classic)
-  - Routes /api/* to Function origin
-  - Rewrites path to include secret token (origin-only)
-        |
-        |  GET https://<FUNCTION_ORIGIN>/api/GetResumeCounter/<TOKEN>
-        v
-Azure Functions (.NET 8 isolated)
-  - Validates token
-  - Applies per-visitor throttle
-  - Increments counter in Cosmos DB only if allowed
-        |
-        v
-Azure Cosmos DB
-  - Counter container (stores the count)
-  - Throttle container (short-lived “recently counted” markers)
-```
+The Worker forwards `GET /api/getResumeCounter` to the Function’s `GET /api/GetResumeCounter` route. It sends the origin secret in `X-Origin-Secret` and forwards the visitor cookie and client IP when available. The counter response uses `Cache-Control: no-store`.
 
----
-
-## 🔌 Public API endpoint
-
-Your website calls **only** the CDN endpoint:
-
-```http
-GET https://<CDN_ENDPOINT>/api/getResumeCounter
-```
-
-Example response:
-
-```json
-{
-  "id": "1",
-  "partitionKey": "1",
-  "count": 420
-}
-```
-
-✅ The browser **does not** send any secret token.
-
----
-
-## 🧠 How the CDN forwarding + rewrite works
-
-The CDN has a rule for this one public path:
-
-- **Match:** `/api/getResumeCounter`
-- **Origin override:** forwards requests to the Function App origin
-- **URL rewrite:** appends the secret token on the origin request
-
-So the *origin* sees a tokenized route like:
-
-```text
-/api/GetResumeCounter/<TOKEN>
-```
-
-…but the **caller never sees that token**.
+The Function returns `403` for a missing or incorrect origin secret. It reads Cosmos DB and applies the visitor throttle after authentication.
 
 ---
 
@@ -110,7 +44,7 @@ The throttle changes behavior to:
 For each request the function derives a “visitor key”:
 
 1. **Cookie-based ID** (`visitorId`) if present (best)
-2. Otherwise falls back to **client IP** (from forwarded headers)
+2. Otherwise falls back to the **client IP** supplied by the Worker in `X-Resume-Visitor-Ip`
 
 The function hashes this value using a server-side salt:
 
@@ -174,9 +108,11 @@ Set these in the Function App **Configuration** (or local settings for developme
 | Name | Purpose | Example (safe placeholder) |
 |---|---|---|
 | `AzureResumeConnectionString` | Cosmos DB connection string used by bindings/SDK | *(do not commit)* |
-| `RESUME_COUNTER_SECRET` | Token expected by the Function route | `***` |
+| `RESUME_COUNTER_ORIGIN_SECRET` | Secret the Function expects in `X-Origin-Secret` | `***` |
 | `THROTTLE_WINDOW_SECONDS` | Throttle window length (seconds) | `600` |
 | `HASH_SALT` | Salt for hashing visitor keys | `random-long-string` |
+
+Set the Worker’s `AZURE_FUNCTION_ORIGIN` to the Function App’s HTTPS origin. Set the Worker secret `RESUME_COUNTER_ORIGIN_SECRET` to the same value as the Function App setting.
 
 > Never commit real secrets to the repository.
 
@@ -186,23 +122,23 @@ Set these in the Function App **Configuration** (or local settings for developme
 
 ### 1) Same client, multiple calls (should not keep increasing)
 ```bash
-curl -s https://<CDN_ENDPOINT>/api/getResumeCounter
-curl -s https://<CDN_ENDPOINT>/api/getResumeCounter
+curl -s https://<RESUME_HOST>/api/getResumeCounter
+curl -s https://<RESUME_HOST>/api/getResumeCounter
 ```
 
 Expected: the second response returns the **same** count.
 
 ### 2) Stable cookie-based visitor key (recommended test)
 ```bash
-curl -s -H "Cookie: visitorId=test-visitor-123" https://<CDN_ENDPOINT>/api/getResumeCounter
-curl -s -H "Cookie: visitorId=test-visitor-123" https://<CDN_ENDPOINT>/api/getResumeCounter
+curl -s -H "Cookie: visitorId=test-visitor-123" https://<RESUME_HOST>/api/getResumeCounter
+curl -s -H "Cookie: visitorId=test-visitor-123" https://<RESUME_HOST>/api/getResumeCounter
 ```
 
 Expected: increments once, then stays constant within the window.
 
 ### 3) Different cookie should increment once
 ```bash
-curl -s -H "Cookie: visitorId=test-visitor-999" https://<CDN_ENDPOINT>/api/getResumeCounter
+curl -s -H "Cookie: visitorId=test-visitor-999" https://<RESUME_HOST>/api/getResumeCounter
 ```
 
 Expected: increments once (new visitor key).
@@ -211,11 +147,11 @@ Expected: increments once (new visitor key).
 
 ## 🔒 Security notes (public endpoint reality)
 
-This endpoint is **public** (no login), so anyone can call the CDN URL.
+The counter endpoint is public and requires no sign-in.
 
 The project reduces abuse by:
 
-- **Origin protection** (token required at Function origin)
+- **Origin protection** (the Function requires the Worker’s origin secret)
 - **Throttle** (repeat calls from same visitor won’t inflate the counter)
 - **No-cache headers** (prevents caching stale values)
 
@@ -235,9 +171,9 @@ If you want stronger controls (rate limits / WAF), consider putting the API behi
 - Confirm throttle item creation returns **409 Conflict** on repeat.
 - Ensure you are computing a stable visitor key (cookie preferred).
 
-### CDN returns 404 but origin works
-- CDN rules may not have fully propagated.
-- Confirm rule match includes the correct casing and trailing slash handling.
+### The public counter returns 404
+- Confirm the resume hostname is bound to the production Worker.
+- Check that the browser sends `GET /api/getResumeCounter` to that hostname.
 
 ---
 
