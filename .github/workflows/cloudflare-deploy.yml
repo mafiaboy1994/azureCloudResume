@@ -42,9 +42,7 @@ jobs:
     needs: test
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      ((inputs.target == 'staging' && (github.ref == 'refs/heads/feature/cloudflare-worker-migration' ||
-        github.ref == 'refs/heads/main')) ||
-      (inputs.target == 'production' && github.ref == 'refs/heads/main'))
+      github.ref == 'refs/heads/main'
     environment: cloudflare-${{ inputs.target }}
     concurrency: cloudflare-${{ inputs.target }}
     runs-on: ubuntu-latest
