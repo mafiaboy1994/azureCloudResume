@@ -1,61 +1,52 @@
-# Cloudflare migration and rollback
+# Cloudflare migration (completed)
 
-`resume.elijah-wright.com` will serve static files from Workers Static Assets. The site calls
-`GET /api/getResumeCounter` on the same hostname. The Worker forwards that request to the
-header-authenticated Azure Function. Azure Functions and Cosmos DB continue to run the counter.
+> **Status:** complete. The site moved from Azure Storage and Front Door to Cloudflare Workers
+> Static Assets in December 2026, and the Front Door fallback was retired on 16 December 2026
+> (commit `29236c1`). This page records what changed and how to roll back today. For how the
+> system works now, see the [root README](../README.md).
 
-## Review and validate locally
+## What changed
 
-```sh
-npm ci
-npm test
-npx --no-install wrangler deploy --env production --dry-run
-npx --no-install wrangler deploy --env staging --dry-run
-dotnet test backend/tests/tests.csproj
-```
+| Before | After |
+|---|---|
+| Static site in an Azure Storage account behind Azure Front Door | Static site served by a Cloudflare Worker as Workers Static Assets (`frontend/`) |
+| Front Door rewrote `/api/getResumeCounter` to `/api/GetResumeCounter/<token>`, putting the secret in the URL path | The Worker calls `/api/GetResumeCounter` with the secret in the `X-Origin-Secret` header |
+| The Function returned `401` for a bad token | The Function returns `403` for a missing or wrong header; the token route was removed |
+| Visitor IP taken from forwarded headers | Visitor IP taken from Cloudflare's `CF-Connecting-IP`, sent as `X-Resume-Visitor-Ip` |
+| `frontend.main.yml` uploaded to Storage and purged Front Door | `cloudflare-deploy.yml` tests on PRs and deploys the Worker by manual dispatch |
 
-The Function changes are on `feature/function-origin-auth`. The Worker, frontend and workflows
-are on `feature/cloudflare-worker-migration`.
+Azure Functions and Cosmos DB were unchanged apart from the authentication route.
 
-## Stage and cut over after approval
+## Pull requests
 
-1. Configure a staging Worker and attach `resume-test.elijah-wright.com` behind Cloudflare Access.
-   Configure the staging Function's native HTTPS origin in the Worker's `AZURE_FUNCTION_ORIGIN`
-   secret. Set a fresh `RESUME_COUNTER_ORIGIN_SECRET` in the Worker and the corresponding Azure
-   Function settings. Use an isolated Function and counter for staging where available.
-2. For the first staging deployment from the feature branch, use
-   `npx --no-install wrangler deploy --env staging` after staging is approved. GitHub can dispatch
-   the new workflow once it exists on the default branch. Configure the `cloudflare-staging` and
-   `cloudflare-production` GitHub environments with a `CLOUDFLARE_ACCOUNT_ID` variable and a scoped
-   `CLOUDFLARE_API_TOKEN` secret. Restrict the production environment to `main` and enable the agreed
-   approval control. Worker secrets are configured in Cloudflare.
-3. Test the website, the counter and same-visitor throttling. Check that the Azure header route
-   returns 403 without the secret, the API is uncached, and the legacy Front Door site and API work.
-   Check the staging and production `workers.dev` and preview URL settings after deployments.
-4. Record the existing Cloudflare `resume` DNS record (target, proxy status and TTL). Save the
-   Front Door configuration securely, with secret-bearing rewrites excluded from review artifacts.
-   Verify that the Front Door custom-domain binding and HTTPS certificate will remain usable for rollback.
-5. After the production approvals, deploy the additive Function update and validate both routes.
-   Merge the Worker changes and dispatch the production Worker deployment from `main`.
-   Configure the production Worker secrets separately and record the deployed version ID.
-6. At DNS cutover, replace the existing `resume` DNS record with the Worker Custom Domain.
-   Custom Domains are managed from the Cloudflare dashboard. Smoke-test HTTPS, assets, and
-   the counter immediately. Retain Front Door, Storage and the token route for the agreed
-   72-hour observation window. Decommissioning is a separate approval.
+| PR | Branch | Change |
+|---|---|---|
+| #3 | `feature/function-origin-auth` | Added the header-authenticated Function route alongside the token route |
+| #4 | `feature/cloudflare-worker-migration` | Added the Worker, Wrangler config, frontend API path and Cloudflare workflow |
+| #5 | `chore/gate-f-retire-front-door` | Removed the token route, the Front Door workflow and Front Door docs |
 
-## Rollback
+The last Azure-hosted frontend is commit `698e3860594a0aee8e7aa3a1be170efb82566877`. The planned
+tag `pre-cloudflare-cutover-2026-12-13` was not pushed to GitHub.
 
-- **First Cloudflare release or custom-domain issue.** Detach `resume.elijah-wright.com` from the
-  Worker, restore the saved Cloudflare DNS record pointing to Front Door, and verify the site
-  and the legacy counter endpoint. Use the migration's DNS rollback for the initial release.
-- **Later Worker release issue.** Restore the known-good Worker version in Cloudflare and run
-  the smoke checks. If the restored version depends on a changed Function secret, restore the
-  matching origin configuration or use the Front Door fallback while it is available.
-- **Azure frontend needs restoring.** Run **Restore Azure frontend fallback** from `main`.
-  That manual workflow always checks out `698e3860594a0aee8e7aa3a1be170efb82566877` before
-  uploading `frontend/` and purging Front Door. Restore from this revision only if the frozen
-  Azure assets need replacing. The workflow requires the original Storage account and Front
-  Door profile to still exist.
+## Rollback today
 
-The fallback tag is `pre-cloudflare-cutover-2026-12-13`. Once Front Door is deleted, the DNS rollback
-ends. Worker version rollback and a Git revert remain available.
+Front Door is retired, so DNS rollback to Azure is no longer available.
+
+- **Bad Worker or site release.** In the Cloudflare dashboard, open the Worker's Deployments and
+  roll back to the last good version, or revert the commit on `main` and re-run the
+  **Cloudflare Worker** workflow for `production`. Smoke-test the site and `GET /api/getResumeCounter`.
+- **Bad Function release.** Revert the commit on `main` under `backend/`; the push redeploys the
+  Function. If the change touched `RESUME_COUNTER_ORIGIN_SECRET`, set the matching value in both
+  the Function App and the Worker.
+- **Rotating the origin secret.** The Function accepts exactly one secret, so the counter returns
+  `502` between updating the Function App setting and the Worker secret. Update both back to back.
+
+## Smoke checks after any change
+
+1. `https://<RESUME_HOST>/` loads with styles and images.
+2. `curl -si https://<RESUME_HOST>/api/getResumeCounter` returns `200`, JSON with a `count`, and
+   `Cache-Control: no-store`.
+3. A second call returns the same count (throttle).
+4. `curl -si https://<FUNCTION_APP>.azurewebsites.net/api/GetResumeCounter` without the header
+   returns `403`.
+5. `workers_dev` and `preview_urls` are still off for both environments in the Cloudflare dashboard.
