@@ -1,5 +1,11 @@
 # Azure Resume Counter – .NET 8 Isolated Fix Notes (Code-Focused)
 
+> **Historical notes (December 2025).** These describe the move from the in-process model to the
+> .NET 8 isolated worker. The code has changed since: the Function now reads Cosmos DB with the SDK,
+> requires an `X-Origin-Secret` header, throttles per visitor, and is called through a Cloudflare
+> Worker at `/api/getResumeCounter`, not directly from the browser. The code samples below show the
+> state at the time, not the current code. For the current design see the [root README](../README.md).
+
 > **Goal:** migrate an Azure Functions “resume counter” API to **.NET 8 isolated worker**, fix build/test failures, and restore Cosmos DB read/update behavior.
 
 ---
