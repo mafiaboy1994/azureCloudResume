@@ -1,22 +1,13 @@
+using System.Text.Json;
+using Company.Function;
+using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Azure.Cosmos;
-
-// var host = new HostBuilder()
-//     .ConfigureFunctionsWebApplication()
-//     .ConfigureServices(services => {
-//         services.AddApplicationInsightsTelemetryWorkerService();
-//         services.ConfigureFunctionsApplicationInsights();
-//     })
-//     .Build();
-
-// host.Run();
-
-using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.DependencyInjection;
 
+var settings = CounterSettings.FromEnvironment(Environment.GetEnvironmentVariable);
+var connectionString = Environment.GetEnvironmentVariable("AzureResumeConnectionString")
+    ?? throw new InvalidOperationException("AzureResumeConnectionString must be set.");
 
 var host = new HostBuilder()
     .ConfigureFunctionsWebApplication()
@@ -25,9 +16,12 @@ var host = new HostBuilder()
         services.AddApplicationInsightsTelemetryWorkerService();
         services.ConfigureFunctionsApplicationInsights();
 
-        // Add CosmosClient for throttling logic (SDK usage)
-        var conn = Environment.GetEnvironmentVariable("AzureResumeConnectionString");
-        services.AddSingleton(_ => new CosmosClient(conn));
+        services.AddSingleton(settings);
+        // System.Text.Json so the [JsonPropertyName] attributes on Counter apply to Cosmos writes.
+        services.AddSingleton(_ => new CosmosClient(connectionString, new CosmosClientOptions
+        {
+            UseSystemTextJsonSerializerWithOptions = new JsonSerializerOptions(),
+        }));
     })
     .Build();
 
