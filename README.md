@@ -69,15 +69,16 @@ Any other value is treated as misconfiguration and the API returns `502`.
 
 1. **Origin check.** The Function compares `X-Origin-Secret` with its `RESUME_COUNTER_ORIGIN_SECRET`
    setting in constant time. A missing, wrong or repeated header returns `403` before any Cosmos DB call.
-2. **Read the counter.** It reads document `id = "1"` from the `Counter` container. A missing
-   document starts at `0`.
-3. **Work out the visitor key.** It uses the `visitorId` cookie if present, otherwise the IP from
+2. **Work out the visitor key.** It uses the `visitorId` cookie if present, otherwise the IP from
    `X-Resume-Visitor-Ip`, otherwise the literal `unknown`. The key is hashed as
    `SHA256(HASH_SALT + ":" + key)`; only the hash is stored.
-4. **Throttle.** It creates `{ id: <hash>, pk: <hash>, ttl: THROTTLE_WINDOW_SECONDS }` in
-   `resumeCounterThrottle`. If the create succeeds, the visit counts and the incremented counter is
-   written back through the Cosmos DB output binding. If it returns `409 Conflict`, the visitor was
-   already counted in this window, and the current count is returned without a write.
+3. **Throttle.** It creates `{ id: <hash>, pk: <hash>, ttl: THROTTLE_WINDOW_SECONDS }` in
+   `resumeCounterThrottle`. A `409 Conflict` means the visitor was already counted in this window.
+   Any other Cosmos DB error is logged and treated the same way, so the page still gets a count.
+4. **Count.** For a new visitor it increments `count` on document `id = "1"` in `Counter` with a
+   single Cosmos DB patch operation, so simultaneous visits are never lost. If the document does not
+   exist yet, it is created with `count: 1`. For a visitor already counted, it just reads the
+   document (a missing document reads as `0`).
 
 > The site does not set a `visitorId` cookie today, so in practice visitors are keyed by IP.
 
@@ -99,10 +100,14 @@ counted only once, ever.
 
 | Name | Purpose | Example |
 |---|---|---|
-| `AzureResumeConnectionString` | Cosmos DB connection string, used by the SDK client and the output binding | *(secret, never commit)* |
+| `AzureResumeConnectionString` | Cosmos DB connection string. Required. | *(secret, never commit)* |
 | `RESUME_COUNTER_ORIGIN_SECRET` | Secret the Function expects in `X-Origin-Secret` | *(secret)* |
-| `THROTTLE_WINDOW_SECONDS` | Throttle window in seconds. Defaults to `600`. Must be a whole number. | `600` |
-| `HASH_SALT` | Salt for hashing visitor keys. Defaults to `dev` if unset, so always set it. | a long random string |
+| `THROTTLE_WINDOW_SECONDS` | Throttle window in seconds. Optional, defaults to `600`. Must be a positive whole number. | `600` |
+| `HASH_SALT` | Salt for hashing visitor keys. Required. | a long random string |
+
+The Function checks `AzureResumeConnectionString`, `THROTTLE_WINDOW_SECONDS` and `HASH_SALT` at
+startup and refuses to start if one is missing or invalid, so a bad setting shows up as a failed
+start rather than wrong counts.
 
 ### Cloudflare Worker secrets
 
