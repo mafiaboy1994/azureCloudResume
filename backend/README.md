@@ -4,8 +4,8 @@ The resume counter API: an Azure Function on the .NET 8 isolated worker, backed 
 
 | Path | Contents |
 |---|---|
-| `api/api/` | The Function app. `GetResumeCounter.cs` holds the HTTP function, `Counter.cs` the Cosmos document, `program.cs` the host and the `CosmosClient`. |
-| `tests/` | xUnit tests (`TestCounter.cs`) that mock Cosmos DB and cover the origin secret check and throttle. |
+| `api/api/` | The Function app. `GetResumeCounter.cs` holds the HTTP function, `Counter.cs` the Cosmos document, `CounterSettings.cs` the throttle settings, `program.cs` the host and the `CosmosClient`. |
+| `tests/` | xUnit tests (`TestCounter.cs`) that mock Cosmos DB and cover the origin secret check, throttle, atomic increment and settings. |
 
 ```sh
 dotnet test backend/tests/tests.csproj   # from the repository root
