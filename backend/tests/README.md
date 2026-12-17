@@ -7,4 +7,4 @@ connection string is needed.
 dotnet test backend/tests/tests.csproj
 ```
 
-`TestCounter.cs` holds the real tests. `UnitTest1.cs` is an empty template and can be deleted.
+All tests are in `TestCounter.cs`.
