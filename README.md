@@ -105,9 +105,32 @@ counted only once, ever.
 | `THROTTLE_WINDOW_SECONDS` | Throttle window in seconds. Optional, defaults to `600`. Must be a positive whole number. | `600` |
 | `HASH_SALT` | Salt for hashing visitor keys. Required. | a long random string |
 
+Set these under **Settings → Environment variables → App settings**, not under **Connection strings**: the
+code reads plain environment variables, and a Connection strings entry is exposed as
+`CUSTOMCONNSTR_<name>` instead. Secret values live in Key Vault and the app settings
+hold references of the form
+`@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<secret-name>/)`, resolved by the
+Function App's system-assigned identity, which has **Key Vault Secrets User** on the vault. Leave the version off the
+URI so a new secret version is picked up on restart (or within 24 hours).
+
 The Function checks `AzureResumeConnectionString`, `THROTTLE_WINDOW_SECONDS` and `HASH_SALT` at
 startup and refuses to start if one is missing or invalid, so a bad setting shows up as a failed
 start rather than wrong counts.
+
+### Rotating the Cosmos DB key
+
+Rotate one key at a time so the counter never goes down:
+
+1. Point `AzureResumeConnectionString` (in Key Vault, or the app setting) at the **secondary**
+   connection string and restart the Function App. Check the counter still works.
+2. Regenerate the **primary** key. Wait until **Rotate keys** shows *Succeeded* in the Cosmos DB
+   account's Activity log; a regeneration can take from seconds to much longer on large accounts.
+3. Point the setting at the new primary connection string, restart, and check again.
+4. Regenerate the secondary.
+
+A Cosmos `401 Unauthorized` with "The input authorization token can't serve the request" after a
+rotation means the app is still using an old key; check the Function App's Advanced Tools →
+Environment page for the value it actually sees.
 
 ### Cloudflare Worker secrets
 
