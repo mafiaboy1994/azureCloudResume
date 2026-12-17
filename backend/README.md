@@ -12,6 +12,6 @@ dotnet test backend/tests/tests.csproj   # from the repository root
 cd backend/api/api && func start         # run locally; needs local.settings.json
 ```
 
-A push to `main` that touches `backend/` builds, tests and deploys through
+Pull requests that touch `backend/` run the tests; a push to `main` also deploys, through
 `.github/workflows/backend.main.yml`. Settings, Cosmos containers and the request flow are in the
 [root README](../README.md).

@@ -159,8 +159,8 @@ curl -H "X-Origin-Secret: <your local secret>" http://localhost:7071/api/GetResu
 - **Worker and site.** Pull requests that touch `cloudflare/`, `frontend/`, `wrangler.jsonc` or
   `package*.json` run the Worker tests and dry-run deploys. Deploys are manual: run the
   **Cloudflare Worker** workflow and pick `staging` (from `main`) or `production` (from `main` only).
-- **Function.** A push to `main` that touches `backend/` builds, runs `dotnet test` and deploys to
-  the Function App. There is no pull request check for the backend yet.
+- **Function.** Pull requests that touch `backend/` run `dotnet test`. A push to `main` that
+  touches `backend/` runs the tests again, publishes the app and deploys it to the Function App.
 
 To roll back the Worker, redeploy a known-good version from the Cloudflare dashboard (Workers,
 Deployments) or revert the commit and redeploy.
