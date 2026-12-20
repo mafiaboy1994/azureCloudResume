@@ -1,0 +1,52 @@
+name: Bug report
+description: Something on the site or in the counter is not working as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+        **Security problems should not be reported here.** See [SECURITY.md](https://github.com/mafiaboy1994/azureCloudResume/blob/main/SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of the project is affected? Pick your best guess.
+      options:
+        - Resume site (frontend/)
+        - Cloudflare Worker (cloudflare/)
+        - Azure Function / visitor counter (backend/)
+        - GitHub Actions workflows
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser and OS for site issues, or your local setup (Node.js, .NET, Wrangler, Functions Core Tools versions) for development issues.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, errors or screenshots
+      description: Browser console or network output, the API response code, or test output. Remove any secrets first.
+      render: shell
