@@ -59,8 +59,10 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-.
+reported to the community leaders responsible for enforcement privately, through
+this repository's [Report a vulnerability](https://github.com/mafiaboy1994/azureCloudResume/security/advisories/new)
+form (choose it even if the report is not about security; it is the only private
+channel). Please do not report incidents in public issues.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
