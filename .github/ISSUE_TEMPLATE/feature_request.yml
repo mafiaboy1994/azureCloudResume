@@ -1,0 +1,42 @@
+name: Feature or improvement
+description: Suggest an improvement to the site, the counter, the infrastructure or the docs.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a personal portfolio project, so not every idea will fit, but suggestions are welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Resume site (frontend/)
+        - Cloudflare Worker (cloudflare/)
+        - Azure Function / visitor counter (backend/)
+        - CI/CD and infrastructure
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the need or the limitation you ran into.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What you would like to happen. Include any alternatives you considered.
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be willing to open a pull request for this.
