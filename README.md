@@ -228,4 +228,4 @@ Cloudflare rate-limiting rule on `/api/*`.
 
 ## License
 
-Personal project. Use or adapt as you like.
+Personal project. Feel free to use or adapt it.
